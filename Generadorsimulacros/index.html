@@ -42,7 +42,6 @@ const BLOCKS={interval:'4 Unión e intersección de intervalos',power:'5 Potenci
 const DRIVE_SHEET_IDS={
  [BLOCKS.polyops]:['U2-OP-001','U2-OP-002','U2-OP-003','U2-OP-004','U2-OP-005','U2-OP-006','U2-OP-007','U2-OP-008','U2-OP-009','U2-OP-010','U2-OP-011','U2-OP-012','U2-OP-013','U2-OP-014','U2-OP-015','U2-OP-016','U2-OP-017','U2-OP-018','U2-OP-019','U2-OP-020','U2-OP-021','U2-OP-022','U2-OP-023','U2-OP-024','U2-OP-025'],
  [BLOCKS.simplify]:['U2-SF-001','U2-SF-002','U2-SF-003','U2-SF-004','U2-SF-005','U2-SF-006','U2-SF-007','U2-SF-008','U2-SF-009','U2-SF-010','U2-SF-011','U2-SF-012','U2-SF-013','U2-SF-014','U2-SF-015'],
- [BLOCKS.algebra]:['U2-FA-001','U2-FA-002','U2-FA-005','U2-FA-010','U2-FA-013','U2-FA-018','U2-FA-023','U2-FA-024','U2-FA-028','U2-FA-031','U2-FA-036','U2-FA-037','U2-FA-042','U2-FA-047','U2-FA-052'],
  [BLOCKS.factor]:['U2-FP-001','U2-FP-004','U2-FP-007','U2-FP-010','U2-FP-013','U2-FP-016','U2-FP-043','U2-FP-046','U2-FP-049','U2-FP-052','U2-FP-055','U2-FP-058','U2-FP-061','U2-FP-064','U2-FP-067'],
  [BLOCKS.remainder]:['U2-TR-001','U2-TR-004','U2-TR-007','U2-TR-010','U2-TR-013','U2-TR-016','U2-TR-019','U2-TR-022','U2-TR-025','U2-TR-028','U2-TR-003','U2-TR-005','U2-TR-008','U2-TR-014','U2-TR-023','U2-TR-046','U2-TR-047','U2-TR-048','U2-TR-049','U2-TR-050']
 };
@@ -67,8 +66,6 @@ const DRIVE_TABS={
  [BLOCKS.eqrad]:'T3 Ecuaciones radicales',
  [BLOCKS.eqrat]:'T3 Ecuaciones racionales',
  [BLOCKS.eqfactor]:'T3 Ecuaciones con factores',
- [BLOCKS.systems]:'T3 Sistemas lineales',
- [BLOCKS.sysnonlinear]:'T3 Sistemas no lineales',
  [BLOCKS.ineq]:'T3 Inecuaciones',
  [BLOCKS.ineqsys]:'T3 Sistemas inecuaciones 1',
  [BLOCKS.ineqsys2]:'T3 Sistemas inecuaciones 2',
@@ -80,7 +77,14 @@ const DRIVE_EXP_LOG_BLOCKS=new Map([
  ['exponencial',BLOCKS.eqexp],
  ['logarítmica',BLOCKS.eqlog]
 ]);
-const DRIVE_MANAGED_BLOCKS=new Set([...Object.keys(DRIVE_TABS),...DRIVE_EXP_LOG_BLOCKS.values()]);
+const DRIVE_SYSTEMS_TAB='T3 Sistemas de ecuaciones';
+function driveSystemBlock({type=''}){
+ if(/^(?:lineal\b|teoría$)/i.test(type))return BLOCKS.systems;
+ if(/^(?:no lineal\b|logarítmico\b)/i.test(type))return BLOCKS.sysnonlinear;
+}
+const DRIVE_MANAGED_BLOCKS=new Set([
+ ...Object.keys(DRIVE_TABS),...DRIVE_EXP_LOG_BLOCKS.values(),BLOCKS.systems,BLOCKS.sysnonlinear
+]);
 function gvizValue(cells,index){return cells[index]&&cells[index].v!==null&&cells[index].v!==undefined?cells[index].v:''}
 function parseJson(value,fallback){try{return JSON.parse(String(value||''))}catch{return fallback}}
 async function readDriveTab(sheet,blockFor){
@@ -106,7 +110,8 @@ function validateDriveQuestions(questions){
   if(!question.id)reasons.push('falta ID');
   if(!question.prompt&&!question.latex)reasons.push('falta enunciado o LaTeX');
   if(!question.answerLatex&&!question.answer)reasons.push('falta respuesta');
-  if(!question.solution?.steps?.length)reasons.push('falta solución');
+  // Las ecuaciones con factores del banco tienen resultado final.
+  if(question.block!==BLOCKS.eqfactor&&!question.solution?.steps?.length)reasons.push('falta solución');
   if(seen.has(question.id))reasons.push('ID duplicado');
   seen.add(question.id);
   if(reasons.length)invalid.push({id:question.id||'sin ID',block:question.block,reasons});
@@ -118,6 +123,7 @@ function validateDriveQuestions(questions){
 async function loadDriveBank(){
  const tabs=Object.entries(DRIVE_TABS).map(([block,sheet])=>readDriveTab(sheet,()=>block));
  tabs.push(readDriveTab(DRIVE_EXP_LOG_TAB,extra=>DRIVE_EXP_LOG_BLOCKS.get(extra.subtype)));
+ tabs.push(readDriveTab(DRIVE_SYSTEMS_TAB,driveSystemBlock));
  const loaded=(await Promise.all(tabs)).flat();
  const live=validateDriveQuestions(loaded);
  bank.splice(0,bank.length,...bank.filter(q=>!DRIVE_MANAGED_BLOCKS.has(q.block)),...live);
@@ -223,7 +229,14 @@ function logarithmQuestion(parts){const letters=['a','b','c'],latex='\\begin{ali
 function problemsQuestion(parts){const letters=['a','b'];return{id:'PROB-'+parts.map(x=>x.id).join('-'),block:'Problemas',prompt:'Resuelve los siguientes problemas:',partsText:parts.map((q,i)=>`${letters[i]}) ${q.prompt}`),answerLatex:'\\begin{aligned}'+parts.map((q,i)=>`${letters[i]})\\;&${answerOf(q)}`).join('\\\\')+'\\end{aligned}',sourceParts:parts,solution:{steps:parts.flatMap((q,i)=>q.solution.steps.map((s,j)=>j===0?`${letters[i]}) ${s}`:s))}}}
 function groupQuestion(prompt,parts){return{id:'GROUP-'+parts.map(q=>q.id).join('-'),prompt,parts,block:'Ejercicios',solution:{steps:[]}}}
 function intervalPrompt(q){const raw=String(q.prompt||''),match=raw.match(/^Sean\s+(.+?)\.\s*(Calcula.*)$/i);if(!match)return `<span>${escapeHTML(raw)} Representa gráficamente cada resultado.</span>`;const defs=match[1].replace(/,\s+(?=[A-D]=)/g,'|').replace(/\s+y\s+(?=[A-D]=)/g,'|').split('|').map(x=>`<div>${escapeHTML(x.trim())}</div>`).join(''),task=match[2].replace(/^Calcula(?:\s+y\s+representa)?/i,'Calcula y representa gráficamente');return `<div class="interval-intro">Sean los intervalos:</div><div class="interval-defs">${defs}</div><div class="interval-task">${escapeHTML(task)}</div>`}
-function promptHTML(q){if(q.parts)return `<span>${escapeHTML(q.prompt)}</span>${q.parts.map((part,i)=>`<div class="math-line calculation-part">${displayTex(LETTERS[i]+')\\;'+part.latex)}</div>`).join('')}`;if(q.block===BLOCKS.interval)return intervalPrompt(q);if(q.partsText)return `<span>${escapeHTML(q.prompt)}</span>${q.partsText.map(x=>`<div class="math-line">${escapeHTML(x)}</div>`).join('')}`;return (q.latex?`${q.prompt?`<span>${escapeHTML(q.prompt)}</span>`:''}<span class="math-line">${displayTex(q.latex)}</span>`:`<span>${escapeHTML(q.prompt)}</span>`)+chartHTML(q.questionGraph,q);}
+function groupedPartHTML(part,index){
+ const label=LETTERS[index]+')';
+ if((part.block===BLOCKS.systems||part.block===BLOCKS.sysnonlinear)&&part.prompt){
+  return `<div class="calculation-part"><span>${label} ${escapeHTML(part.prompt)}</span>${part.latex?`<div class="math-line">${displayTex(part.latex)}</div>`:''}</div>`;
+ }
+ return `<div class="math-line calculation-part">${displayTex(label+'\\;'+part.latex)}</div>`;
+}
+function promptHTML(q){if(q.parts)return `<span>${escapeHTML(q.prompt)}</span>${q.parts.map(groupedPartHTML).join('')}`;if(q.block===BLOCKS.interval)return intervalPrompt(q);if(q.partsText)return `<span>${escapeHTML(q.prompt)}</span>${q.partsText.map(x=>`<div class="math-line">${escapeHTML(x)}</div>`).join('')}`;return (q.latex?`${q.prompt?`<span>${escapeHTML(q.prompt)}</span>`:''}<span class="math-line">${displayTex(q.latex)}</span>`:`<span>${escapeHTML(q.prompt)}</span>`)+chartHTML(q.questionGraph,q);}
 function referenceHTML(q){const parts=q.parts||q.sourceParts;if(parts?.length)return `<div class="exercise-ref">Referencias: ${parts.map((part,i)=>`${LETTERS[i]}) ${escapeHTML(part.id)}`).join(' · ')}</div>`;return `<div class="exercise-ref">Referencia: ${escapeHTML(q.id||'sin ID')}</div>`}
 function mathifyStep(raw){let out=safeTex(raw);out=out.replace(/\\\((.*?)\\\)/g,'<span class="step-math">\\($1\\)</span>').replace(/\\\[(.*?)\\\]/g,'<span class="step-math">\\[$1\\]</span>');return out}
 function stepHTML(step,index){return `<div class="solution-line"><strong>${index+1}.</strong> ${mathifyStep(String(step??''))}</div>`}
