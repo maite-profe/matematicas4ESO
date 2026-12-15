@@ -66,8 +66,6 @@ const DRIVE_TABS={
  [BLOCKS.eqpoly]:'T3 Ecuaciones polinómicas',
  [BLOCKS.eqrad]:'T3 Ecuaciones radicales',
  [BLOCKS.eqrat]:'T3 Ecuaciones racionales',
- [BLOCKS.eqexp]:'T3 Ecuaciones exponenciales',
- [BLOCKS.eqlog]:'T3 Ecuaciones logarítmicas',
  [BLOCKS.eqfactor]:'T3 Ecuaciones con factores',
  [BLOCKS.systems]:'T3 Sistemas lineales',
  [BLOCKS.sysnonlinear]:'T3 Sistemas no lineales',
@@ -77,10 +75,15 @@ const DRIVE_TABS={
  [BLOCKS.eqproblem]:'T3 Problemas ecuaciones',
  [BLOCKS.sysproblem]:'T3 Problemas sistemas'
 };
-const DRIVE_MANAGED_BLOCKS=new Set(Object.keys(DRIVE_TABS));
+const DRIVE_EXP_LOG_TAB='T3 Ecuaciones exp-log';
+const DRIVE_EXP_LOG_BLOCKS=new Map([
+ ['exponencial',BLOCKS.eqexp],
+ ['logarítmica',BLOCKS.eqlog]
+]);
+const DRIVE_MANAGED_BLOCKS=new Set([...Object.keys(DRIVE_TABS),...DRIVE_EXP_LOG_BLOCKS.values()]);
 function gvizValue(cells,index){return cells[index]&&cells[index].v!==null&&cells[index].v!==undefined?cells[index].v:''}
 function parseJson(value,fallback){try{return JSON.parse(String(value||''))}catch{return fallback}}
-async function readDriveTab(block,sheet){
+async function readDriveTab(sheet,blockFor){
  const url=`https://docs.google.com/spreadsheets/d/${DRIVE_BANK_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(sheet)}&_=${Date.now()}`;
  const response=await fetch(url,{cache:'no-store'});
  if(!response.ok)throw new Error(`No se pudo leer ${sheet}`);
@@ -91,6 +94,8 @@ async function readDriveTab(block,sheet){
   const cells=row.c||[],id=String(gvizValue(cells,0)).trim(),active=gvizValue(cells,1);
   if(!id||active===false||String(active).toLowerCase()==='false')return null;
   const extra=parseJson(gvizValue(cells,6),{}),rawSteps=String(gvizValue(cells,5)||''),parsedSteps=parseJson(rawSteps,null);
+  const block=blockFor(extra);
+  if(!block)return null;
   return {...extra,id,block,prompt:String(gvizValue(cells,2)||''),latex:String(gvizValue(cells,3)||''),answerLatex:String(gvizValue(cells,4)||''),solution:{...(extra.solution||{}),steps:Array.isArray(parsedSteps)?parsedSteps:rawSteps.split(/\r?\n/).filter(Boolean)}};
  }).filter(Boolean)
 }
@@ -111,7 +116,9 @@ function validateDriveQuestions(questions){
  return valid
 }
 async function loadDriveBank(){
- const loaded=(await Promise.all(Object.entries(DRIVE_TABS).map(([block,sheet])=>readDriveTab(block,sheet)))).flat();
+ const tabs=Object.entries(DRIVE_TABS).map(([block,sheet])=>readDriveTab(sheet,()=>block));
+ tabs.push(readDriveTab(DRIVE_EXP_LOG_TAB,extra=>DRIVE_EXP_LOG_BLOCKS.get(extra.subtype)));
+ const loaded=(await Promise.all(tabs)).flat();
  const live=validateDriveQuestions(loaded);
  bank.splice(0,bank.length,...bank.filter(q=>!DRIVE_MANAGED_BLOCKS.has(q.block)),...live);
  if(!live.length)throw new Error('El banco de Drive no contiene ejercicios válidos y activos.');
